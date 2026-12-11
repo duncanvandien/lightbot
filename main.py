@@ -7,8 +7,9 @@ COM_PORT = "COM6"
 BAUDRATE = 9600
 
 microbot = None
+uitlezen_actief = False
 
-# Uiterlijk van het programma
+# Uiterlijk
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("blue")
 
@@ -33,28 +34,21 @@ status = ctk.CTkLabel(
 )
 status.pack(pady=10)
 
-# Sensorinformatie
+# Lichtinformatie
 sensor_frame = ctk.CTkFrame(app)
 sensor_frame.pack(padx=30, pady=20, fill="x")
 
-motion = ctk.CTkLabel(
-    sensor_frame,
-    text="Bewegingssensor: Geen data",
-    font=("Arial", 18)
-)
-motion.pack(pady=15)
-
 light = ctk.CTkLabel(
     sensor_frame,
-    text="Lichtsensor: Geen data",
-    font=("Arial", 18)
+    text="Licht: Wachten op verbinding...",
+    font=("Arial", 24, "bold")
 )
-light.pack(pady=15)
+light.pack(pady=30)
 
 
 # Verbinding maken
 def connect_microbot():
-    global microbot
+    global microbot, uitlezen_actief
 
     try:
         if microbot is not None and microbot.is_open:
@@ -64,53 +58,108 @@ def connect_microbot():
         microbot = serial.Serial(
             port=COM_PORT,
             baudrate=BAUDRATE,
-            timeout=2
+            timeout=0
         )
 
         time.sleep(2)
+
+        # Oude gegevens verwijderen
+        microbot.reset_input_buffer()
 
         status.configure(
             text=f"MicroBot: Verbonden via {COM_PORT}"
         )
 
+        light.configure(
+            text="Licht: Verbonden, wachten op sensor..."
+        )
+
+        uitlezen_actief = True
+        lees_sensoren()
+
     except serial.SerialException as error:
         microbot = None
         status.configure(
-            text=f"MicroBot: Verbinden mislukt - {error}"
+            text=f"Verbinding mislukt: {error}"
         )
 
 
+# Licht uitlezen
+def lees_sensoren():
+
+    global uitlezen_actief
+
+    if not uitlezen_actief:
+        return
+
+    if microbot is None or not microbot.is_open:
+        return
+
+    try:
+        while microbot.in_waiting > 0:
+
+            regel = microbot.readline().decode(
+                "utf-8", errors="replace"
+            ).strip()
+
+            if regel.startswith("LICHT:"):
+
+                lichtwaarde = regel.split(":")[1].strip()
+
+                if lichtwaarde == "1":
+
+                    light.configure(
+                        text="LICHT AAN",
+                        text_color="green"
+                    )
+
+                elif lichtwaarde == "0":
+
+                    light.configure(
+                        text="LICHT UIT",
+                        text_color="gray"
+                    )
+
+    except serial.SerialException as error:
+
+        status.configure(
+            text=f"Sensorfout: {error}"
+        )
+
+    app.after(100, lees_sensoren)
+
 # Verbinding testen
 def test_connection():
+
     if microbot is None or not microbot.is_open:
         status.configure(
-            text="MicroBot: Maak eerst verbinding!"
+            text="Maak eerst verbinding!"
         )
         return
 
     try:
-        # Stuur een testbericht
-        microbot.reset_input_buffer()
         microbot.write(b"TEST\n")
-
-        # Wacht op antwoord van de MicroBot
-        antwoord = microbot.readline().decode(
-            "utf-8", errors="replace"
-        ).strip()
-
-        if antwoord:
-            status.configure(
-                text=f"MicroBot: Test geslaagd - {antwoord}"
-            )
-        else:
-            status.configure(
-                text="MicroBot: Geen antwoord ontvangen"
-            )
+        status.configure(
+            text="Testbericht verstuurd"
+        )
 
     except serial.SerialException as error:
         status.configure(
-            text=f"MicroBot: Test mislukt - {error}"
+            text=f"Test mislukt: {error}"
         )
+
+
+# Afsluiten
+def close_program():
+
+    global uitlezen_actief
+
+    uitlezen_actief = False
+
+    if microbot is not None and microbot.is_open:
+        microbot.close()
+
+    app.destroy()
 
 
 # Knoppen
@@ -128,18 +177,6 @@ test_button = ctk.CTkButton(
 )
 test_button.pack(pady=10)
 
-
-# Verbinding netjes sluiten bij afsluiten
-def close_program():
-    global microbot
-
-    if microbot is not None and microbot.is_open:
-        microbot.close()
-
-    app.destroy()
-
-
 app.protocol("WM_DELETE_WINDOW", close_program)
 
-# Programma starten
 app.mainloop()

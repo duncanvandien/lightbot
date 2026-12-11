@@ -1,5 +1,12 @@
 
 import customtkinter as ctk
+import serial
+import time
+
+COM_PORT = "COM6"
+BAUDRATE = 9600
+
+microbot = None
 
 # Uiterlijk van het programma
 ctk.set_appearance_mode("dark")
@@ -44,18 +51,95 @@ light = ctk.CTkLabel(
 )
 light.pack(pady=15)
 
-# Testknop
-def test_connection():
-    status.configure(
-        text="MicroBot: Testprogramma actief"
-    )
 
-button = ctk.CTkButton(
+# Verbinding maken
+def connect_microbot():
+    global microbot
+
+    try:
+        if microbot is not None and microbot.is_open:
+            status.configure(text="MicroBot: Al verbonden")
+            return
+
+        microbot = serial.Serial(
+            port=COM_PORT,
+            baudrate=BAUDRATE,
+            timeout=2
+        )
+
+        time.sleep(2)
+
+        status.configure(
+            text=f"MicroBot: Verbonden via {COM_PORT}"
+        )
+
+    except serial.SerialException as error:
+        microbot = None
+        status.configure(
+            text=f"MicroBot: Verbinden mislukt - {error}"
+        )
+
+
+# Verbinding testen
+def test_connection():
+    if microbot is None or not microbot.is_open:
+        status.configure(
+            text="MicroBot: Maak eerst verbinding!"
+        )
+        return
+
+    try:
+        # Stuur een testbericht
+        microbot.reset_input_buffer()
+        microbot.write(b"TEST\n")
+
+        # Wacht op antwoord van de MicroBot
+        antwoord = microbot.readline().decode(
+            "utf-8", errors="replace"
+        ).strip()
+
+        if antwoord:
+            status.configure(
+                text=f"MicroBot: Test geslaagd - {antwoord}"
+            )
+        else:
+            status.configure(
+                text="MicroBot: Geen antwoord ontvangen"
+            )
+
+    except serial.SerialException as error:
+        status.configure(
+            text=f"MicroBot: Test mislukt - {error}"
+        )
+
+
+# Knoppen
+connect_button = ctk.CTkButton(
     app,
-    text="Test verbinding",
+    text="Connectie maken",
+    command=connect_microbot
+)
+connect_button.pack(pady=10)
+
+test_button = ctk.CTkButton(
+    app,
+    text="Test connectie",
     command=test_connection
 )
-button.pack(pady=20)
+test_button.pack(pady=10)
+
+
+# Verbinding netjes sluiten bij afsluiten
+def close_program():
+    global microbot
+
+    if microbot is not None and microbot.is_open:
+        microbot.close()
+
+    app.destroy()
+
+
+app.protocol("WM_DELETE_WINDOW", close_program)
 
 # Programma starten
 app.mainloop()
